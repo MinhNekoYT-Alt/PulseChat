@@ -1,0 +1,65 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated chat user profile storing display nickname, avatar color, FCM push token, and notification preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Chat nickname entered by the user after Google Sign-In (2 to 30 characters)."
+        },
+        "avatarColorHex": {
+          "type": "string",
+          "description": "Hex color string for the user's chat avatar badge."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional Google profile photo URL."
+        },
+        "fcmToken": {
+          "type": "string",
+          "description": "Optional Firebase Cloud Messaging registration token for push notifications."
+        },
+        "rtdbUrl": {
+          "type": "string",
+          "description": "Optional custom Firebase Realtime Database URL."
+        },
+        "notificationsEnabled": {
+          "type": "boolean",
+          "description": "Whether push notifications are enabled by the user."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created (clients submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated (clients submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "avatarColorHex",
+        "notificationsEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Per-user profile document storing chat display name and FCM token."
+    }
+  }
+}
