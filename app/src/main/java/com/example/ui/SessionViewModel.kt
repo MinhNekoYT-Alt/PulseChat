@@ -140,7 +140,7 @@ class SessionViewModel(
     fun refreshFcmToken() {
         viewModelScope.launch {
             try {
-                val token = Firebase.messaging.token.await()
+                val token = com.google.firebase.messaging.FirebaseMessaging.getInstance().token.await()
                 if (token.isNotBlank()) {
                     appPreferences.saveFcmToken(token)
                     userProfileRepository.updateFcmToken(token)

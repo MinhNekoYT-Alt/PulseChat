@@ -27,8 +27,13 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          mkdir -p "$SDK_ROOT/licenses"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
@@ -53,6 +58,9 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Run Lint Check
+        run: gradle :app:lintDebug --no-daemon
+
       - name: Build Debug APK
         run: gradle :app:assembleDebug --no-daemon
 
@@ -66,11 +74,14 @@ jobs:
         with:
           name: pulsechat-apk
           path: dist/PulseChat-debug.apk
+          if-no-files-found: error
 
   release-apk:
     name: Upload APK to GitHub Release
     needs: build-apk
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Download built APK
@@ -92,10 +103,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}
+          target_commitish: ${{ github.sha }}
           name: PulseChat ${{ steps.tag.outputs.name }}
           body: |
-            Automated build of PulseChat Android APK.
-            Download `PulseChat-debug.apk` below to install on Android devices.
+            Automated build of **PulseChat** Android APK.
+            Download `PulseChat-debug.apk` below to install on your Android device.
           files: dist/PulseChat-debug.apk
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
