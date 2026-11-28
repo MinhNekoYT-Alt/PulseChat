@@ -137,6 +137,21 @@ class SessionViewModel(
         }
     }
 
+    fun seedDefaultRoomIfEmpty(displayName: String) {
+        viewModelScope.launch {
+            chatRepository.ensureDefaultRoomIfEmpty(displayName)
+        }
+    }
+
+    fun retryRtdbConnection(displayName: String) {
+        viewModelScope.launch {
+            chatRepository.retryConnection()
+            chatRepository.setupPresence(displayName)
+            chatRepository.ensureDefaultRoomIfEmpty(displayName)
+        }
+    }
+
+    @Suppress("DEPRECATION")
     fun refreshFcmToken() {
         viewModelScope.launch {
             try {

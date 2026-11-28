@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
@@ -51,10 +52,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +85,7 @@ fun RoomsScreen(
     profile: UserProfile,
     roomsState: UiState<List<ChatRoom>>,
     connectionStatus: RtdbConnectionStatus,
+    activeRtdbUrl: String,
     onlineUsers: List<PresenceInfo>,
     subscribedTopics: Set<String>,
     selectedRoomId: String?,
@@ -89,10 +93,22 @@ fun RoomsScreen(
     onRequestNotificationPermission: () -> Unit,
     onSelectRoom: (ChatRoom) -> Unit,
     onCreateRoom: (name: String, description: String, iconName: String) -> Unit,
+    onRetryConnection: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
+    var connectionTimedOut by remember { mutableStateOf(false) }
+
+    LaunchedEffect(roomsState, connectionStatus, activeRtdbUrl) {
+        if (roomsState is UiState.Loading && connectionStatus !is RtdbConnectionStatus.Connected) {
+            connectionTimedOut = false
+            delay(6000L)
+            connectionTimedOut = true
+        } else {
+            connectionTimedOut = false
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -271,18 +287,34 @@ fun RoomsScreen(
             // Room List
             when (roomsState) {
                 is UiState.Loading -> {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp)
-                    ) {
-                        CircularProgressIndicator()
+                    if (connectionTimedOut) {
+                        RtdbSetupNoticeCard(
+                            errorMessage = "Không nhận được phản hồi từ $activeRtdbUrl",
+                            onRetryConnection = {
+                                connectionTimedOut = false
+                                onRetryConnection()
+                            },
+                            onOpenSettings = onOpenSettings,
+                            modifier = Modifier.padding(20.dp)
+                        )
+                    } else {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp)
+                        ) {
+                            CircularProgressIndicator()
+                        }
                     }
                 }
                 is UiState.Error -> {
                     RtdbSetupNoticeCard(
                         errorMessage = roomsState.message,
+                        onRetryConnection = {
+                            connectionTimedOut = false
+                            onRetryConnection()
+                        },
                         onOpenSettings = onOpenSettings,
                         modifier = Modifier.padding(20.dp)
                     )
@@ -506,6 +538,7 @@ private fun RoomItemCard(
 @Composable
 private fun RtdbSetupNoticeCard(
     errorMessage: String,
+    onRetryConnection: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -543,6 +576,18 @@ private fun RtdbSetupNoticeCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(16.dp))
+            Button(
+                onClick = onRetryConnection,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("retry_rtdb_button")
+            ) {
+                Icon(Icons.Outlined.Refresh, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Thử kết nối lại")
+            }
+            Spacer(modifier = Modifier.height(10.dp))
             OutlinedButton(
                 onClick = onOpenSettings,
                 shape = RoundedCornerShape(14.dp),

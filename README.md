@@ -34,7 +34,7 @@
 
 ## Firebase Console Setup
 
-Google Sign-In and Cloud Firestore security rules (`firestore.rules`) are configured for project `gen-lang-client-0202924361`. To enable Realtime Database and test server-triggered push notifications:
+Google Sign-In, Firebase API key (`app/google-services.json`), and Cloud Firestore security rules (`firestore.rules`) are already configured for project `gen-lang-client-0202924361` (no Gemini API key is required). To enable Realtime Database and test server-triggered push notifications:
 
 1. **Enable Realtime Database**:
    - Open [Firebase Console](https://console.firebase.google.com/project/gen-lang-client-0202924361/database) → **Build** → **Realtime Database** → **Create Database**.
@@ -63,13 +63,9 @@ The generated APK is located at:
 ## CI/CD: Automated APK Build & GitHub Release
 
 The workflow [`.github/workflows/build-and-release-apk.yml`](./.github/workflows/build-and-release-apk.yml) automatically:
-1. Accepts Android SDK licenses and installs Gradle `9.3.1` with JDK 21.
-2. Runs `:app:lintDebug` and builds `:app:assembleDebug`.
+1. Configures Android SDK (`platforms;android-36.1`, `build-tools;36.0.0`, licenses) and installs Gradle `9.3.1` with JDK 21.
+2. Restores `debug.keystore` from `debug.keystore.base64` (or `DEBUG_KEYSTORE_BASE64` secret) so the CI APK matches the SHA-1 registered in `app/google-services.json`, then compiles tests and runs `:app:assembleDebug`.
 3. Uploads `PulseChat-debug.apk` as a workflow artifact and publishes it to **GitHub Releases** on pushes to `main` / `master`, `v*` tags, or manual `workflow_dispatch`.
 
-### Optional: Signing CI Builds for Google Sign-In
-To allow Google Sign-In on APKs built by GitHub Actions, encode your registered `debug.keystore` in Base64 and save it as a repository secret named `DEBUG_KEYSTORE_BASE64`:
+> If the Release upload step returns a `403` permission error on a new GitHub repository, open **Settings → Actions → General → Workflow permissions**, select **Read and write permissions**, and re-run the workflow.
 
-```bash
-base64 -w 0 debug.keystore
-```

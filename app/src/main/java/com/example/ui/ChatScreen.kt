@@ -90,6 +90,12 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val messages = (messagesState as? UiState.Success)?.data.orEmpty()
 
+    androidx.compose.runtime.DisposableEffect(room.id) {
+        onDispose {
+            viewModel.clearTyping(profile.displayName)
+        }
+    }
+
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.lastIndex)

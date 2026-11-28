@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.tasks.await
 
@@ -34,6 +35,8 @@ class RealtimeChatRepository(
 
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
+    private val _refreshTrigger = MutableStateFlow(0)
 
     private fun resolveDatabaseUrl(customUrl: String?): String {
         val cleanedCustom = customUrl?.trim()?.takeIf { it.startsWith("https://") }
@@ -53,10 +56,17 @@ class RealtimeChatRepository(
 
     fun updateDatabaseUrl(newCustomUrl: String?) {
         val resolved = resolveDatabaseUrl(newCustomUrl)
+        _lastError.value = null
         if (_databaseUrl.value != resolved) {
-            _lastError.value = null
             _databaseUrl.value = resolved
+        } else {
+            _refreshTrigger.value += 1
         }
+    }
+
+    fun retryConnection() {
+        _lastError.value = null
+        _refreshTrigger.value += 1
     }
 
     private fun getDatabaseForUrl(url: String): FirebaseDatabase {
@@ -69,7 +79,7 @@ class RealtimeChatRepository(
     }
 
     fun observeConnectionStatus(): Flow<RtdbConnectionStatus> =
-        _databaseUrl.flatMapLatest { url ->
+        combine(_databaseUrl, _refreshTrigger) { url, _ -> url }.flatMapLatest { url ->
             callbackFlow {
                 trySend(RtdbConnectionStatus.Connecting)
                 val db = try {
@@ -105,7 +115,7 @@ class RealtimeChatRepository(
         }
 
     fun observeRooms(): Flow<Result<List<ChatRoom>>> =
-        _databaseUrl.flatMapLatest { url ->
+        combine(_databaseUrl, _refreshTrigger) { url, _ -> url }.flatMapLatest { url ->
             callbackFlow {
                 val db = try {
                     getDatabaseForUrl(url)
@@ -148,9 +158,10 @@ class RealtimeChatRepository(
         return try {
             val uid = requireUid()
             val db = getDatabaseForUrl(url)
-            val generalRef = db.getReference("rooms").child("general")
-            val snap = generalRef.get().await()
-            if (!snap.exists()) {
+            val roomsRoot = db.getReference("rooms")
+            val existingRooms = roomsRoot.limitToFirst(1).get().await()
+            if (!existingRooms.hasChildren()) {
+                val generalRef = roomsRoot.child("general")
                 val payload = mapOf(
                     "id" to "general",
                     "name" to "Sảnh Chung",
@@ -344,7 +355,7 @@ class RealtimeChatRepository(
                         }.filter { member ->
                             member.uid.isNotBlank() &&
                                 member.uid != currentUid &&
-                                (member.updatedAt == 0L || now - member.updatedAt < 15_000L)
+                                (member.updatedAt == 0L || kotlin.math.abs(now - member.updatedAt) < 30_000L)
                         }
                         trySend(activeTypers)
                     }
@@ -413,7 +424,7 @@ class RealtimeChatRepository(
     }
 
     fun observeOnlineUsers(): Flow<List<PresenceInfo>> =
-        _databaseUrl.flatMapLatest { url ->
+        combine(_databaseUrl, _refreshTrigger) { url, _ -> url }.flatMapLatest { url ->
             callbackFlow {
                 val db = try {
                     getDatabaseForUrl(url)

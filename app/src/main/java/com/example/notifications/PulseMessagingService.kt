@@ -8,6 +8,7 @@ import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class PulseMessagingService : FirebaseMessagingService() {
@@ -43,13 +44,18 @@ class PulseMessagingService : FirebaseMessagingService() {
             ?: data["text"]
             ?: "Bạn có tin nhắn mới"
 
-        NotificationHelper.showMessageNotification(
-            context = applicationContext,
-            title = title,
-            body = body,
-            roomId = roomId,
-            roomName = roomName
-        )
+        serviceScope.launch {
+            val alertsEnabled = AppPreferences(applicationContext).localAlertsEnabledFlow.first()
+            if (alertsEnabled) {
+                NotificationHelper.showMessageNotification(
+                    context = applicationContext,
+                    title = title,
+                    body = body,
+                    roomId = roomId,
+                    roomName = roomName
+                )
+            }
+        }
     }
 
     private companion object {

@@ -4,6 +4,7 @@
     ".write": false,
     "rooms": {
       ".read": "auth != null",
+      ".indexOn": ["lastMessageAt"],
       "$roomId": {
         ".write": "auth != null",
         ".validate": "newData.hasChildren(['id', 'name']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 60"

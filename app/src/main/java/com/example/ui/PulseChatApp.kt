@@ -40,7 +40,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -50,6 +53,7 @@ import com.example.auth.authStateFlow
 import com.example.auth.signOut
 import com.example.data.local.AppPreferences
 import com.example.data.model.ChatRoom
+import com.example.data.model.RtdbConnectionStatus
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.remote.RealtimeChatRepository
@@ -127,6 +131,21 @@ private fun AuthenticatedSessionHost(
 
     var hasNotificationPermission by remember {
         mutableStateOf(NotificationHelper.hasNotificationPermission(context))
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val grantedNow = NotificationHelper.hasNotificationPermission(context)
+                if (grantedNow && !hasNotificationPermission) {
+                    sessionViewModel.refreshFcmToken()
+                }
+                hasNotificationPermission = grantedNow
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -260,6 +279,20 @@ private fun ChatWorkspace(
         rooms.firstOrNull { it.id == selectedRoomId }
     }
 
+    // Auto-seed default room once RTDB connects if rooms list is empty
+    var autoSeedAttempted by remember { mutableStateOf(false) }
+    LaunchedEffect(connectionStatus, roomsState) {
+        val currentRooms = (roomsState as? UiState.Success)?.data
+        if (connectionStatus is RtdbConnectionStatus.Connected &&
+            currentRooms != null &&
+            currentRooms.isEmpty() &&
+            !autoSeedAttempted
+        ) {
+            autoSeedAttempted = true
+            sessionViewModel.seedDefaultRoomIfEmpty(profile.displayName)
+        }
+    }
+
     // Handle deep-link from push notification
     LaunchedEffect(deepLinkRoomId, rooms) {
         if (!deepLinkRoomId.isNullOrBlank() && rooms.any { it.id == deepLinkRoomId }) {
@@ -319,6 +352,7 @@ private fun ChatWorkspace(
                         profile = profile,
                         roomsState = roomsState,
                         connectionStatus = connectionStatus,
+                        activeRtdbUrl = activeRtdbUrl,
                         onlineUsers = onlineUsers,
                         subscribedTopics = subscribedTopics,
                         selectedRoomId = selectedRoom?.id ?: rooms.firstOrNull()?.id,
@@ -329,6 +363,9 @@ private fun ChatWorkspace(
                             sessionViewModel.createRoom(name, desc, icon, profile.displayName) { newId ->
                                 selectedRoomId = newId
                             }
+                        },
+                        onRetryConnection = {
+                            sessionViewModel.retryRtdbConnection(profile.displayName)
                         },
                         onOpenSettings = { showSettingsSheet = true },
                         modifier = Modifier
@@ -391,6 +428,7 @@ private fun ChatWorkspace(
                         profile = profile,
                         roomsState = roomsState,
                         connectionStatus = connectionStatus,
+                        activeRtdbUrl = activeRtdbUrl,
                         onlineUsers = onlineUsers,
                         subscribedTopics = subscribedTopics,
                         selectedRoomId = null,
@@ -401,6 +439,9 @@ private fun ChatWorkspace(
                             sessionViewModel.createRoom(name, desc, icon, profile.displayName) { newId ->
                                 selectedRoomId = newId
                             }
+                        },
+                        onRetryConnection = {
+                            sessionViewModel.retryRtdbConnection(profile.displayName)
                         },
                         onOpenSettings = { showSettingsSheet = true }
                     )

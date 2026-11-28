@@ -97,9 +97,13 @@ class ChatRoomViewModel(
         _sendError.value = null
     }
 
+    fun clearTyping(senderName: String = "") {
+        typingTimeoutJob?.cancel()
+        chatRepository.setTyping(roomId, senderName, false)
+    }
+
     override fun onCleared() {
         super.onCleared()
-        typingTimeoutJob?.cancel()
-        chatRepository.setTyping(roomId, "", false)
+        clearTyping()
     }
 }
