@@ -1,18 +1,14 @@
 <resources>
     <string name="app_name">PulseChat</string>
-    <string name="auth_headline">Trò chuyện tức thì, kết nối mọi lúc</string>
-    <string name="auth_subtitle">Đăng nhập bằng tài khoản Google để tham gia phòng chat thời gian thật và nhận thông báo đẩy tức thì.</string>
-    <string name="sign_in_with_google">Đăng nhập với Google</string>
-    <string name="signing_in">Đang xác thực…</string>
+    <string name="guest_mode_badge">Chế độ khách</string>
     <string name="auth_feature_rtdb">Firebase Realtime DB</string>
     <string name="auth_feature_fcm">Thông báo đẩy FCM</string>
-    <string name="auth_feature_google">Bảo mật Google Auth</string>
-    <string name="name_setup_title">Chọn tên hiển thị của bạn</string>
-    <string name="name_setup_subtitle">Tên này sẽ hiển thị bên cạnh mỗi tin nhắn bạn gửi trong phòng chat.</string>
-    <string name="name_input_label">Tên trò chuyện</string>
+    <string name="name_setup_title">Chọn tên khách để trò chuyện</string>
+    <string name="name_setup_subtitle">Tham gia phòng chat thời gian thật ngay lập tức mà không cần đăng nhập tài khoản.</string>
+    <string name="name_input_label">Tên hiển thị</string>
     <string name="name_input_placeholder">Ví dụ: Minh Nguyễn</string>
     <string name="name_validation_error">Tên phải có từ 2 đến 30 ký tự.</string>
-    <string name="continue_to_chat">Bắt đầu trò chuyện</string>
+    <string name="continue_to_chat">Vào phòng chat</string>
     <string name="avatar_color_label">Chọn màu đại diện</string>
     <string name="rooms_title">Phòng Chat</string>
     <string name="create_room">Tạo phòng mới</string>
@@ -25,7 +21,7 @@
     <string name="send_message_desc">Gửi tin nhắn</string>
     <string name="back_desc">Quay lại</string>
     <string name="settings_desc">Cài đặt &amp; Hồ sơ</string>
-    <string name="sign_out">Đăng xuất</string>
+    <string name="reset_guest_profile">Đổi tên khách khác</string>
     <string name="notifications_channel_name">Tin nhắn mới</string>
     <string name="notifications_channel_desc">Thông báo đẩy khi có tin nhắn trò chuyện mới</string>
     <string name="enable_notifications_title">Bật thông báo đẩy</string>
@@ -36,5 +32,4 @@
     <string name="rtdb_connected">Realtime DB trực tuyến</string>
     <string name="rtdb_connecting">Đang kết nối Realtime DB…</string>
     <string name="rtdb_setup_needed">Cần cấu hình Realtime Database</string>
-    <string name="error_google_config_missing">Thiếu cấu hình Google Sign-In (default_web_client_id).</string>
 </resources>

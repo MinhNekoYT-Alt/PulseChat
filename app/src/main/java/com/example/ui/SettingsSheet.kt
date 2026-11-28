@@ -77,7 +77,7 @@ fun SettingsSheet(
     onToggleAlerts: (Boolean) -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onSaveRtdbUrl: (String) -> Unit,
-    onSignOut: () -> Unit
+    onResetGuestProfile: () -> Unit
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -310,7 +310,7 @@ fun SettingsSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             Button(
-                onClick = onSignOut,
+                onClick = onResetGuestProfile,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
                     contentColor = MaterialTheme.colorScheme.error
@@ -318,11 +318,11 @@ fun SettingsSheet(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("sign_out_button")
+                    .testTag("reset_guest_button")
             ) {
                 Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.sign_out))
+                Text(stringResource(R.string.reset_guest_profile))
             }
         }
     }

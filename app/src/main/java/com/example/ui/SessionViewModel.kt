@@ -10,11 +10,11 @@ import com.example.data.model.RtdbConnectionStatus
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.remote.RealtimeChatRepository
-import com.example.data.remote.UserProfileRepository
 import com.google.firebase.Firebase
-import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.messaging
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,24 +25,19 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 class SessionViewModel(
-    val currentUserId: String,
-    private val userProfileRepository: UserProfileRepository,
     val chatRepository: RealtimeChatRepository,
     private val appPreferences: AppPreferences
 ) : ViewModel() {
 
-    val profileState: StateFlow<UiState<UserProfile?>> = userProfileRepository.observeProfile(currentUserId)
+    val profileState: StateFlow<UiState<UserProfile?>> = appPreferences.guestProfileFlow
         .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
         .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing user profile", rootError)
-            emit(UiState.Error(rootError.message ?: "Không thể tải hồ sơ người dùng"))
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error reading guest profile", error)
+            emit(UiState.Error(error.message ?: "Không thể tải hồ sơ khách"))
         }
         .stateIn(
             scope = viewModelScope,
@@ -106,7 +101,7 @@ class SessionViewModel(
     private val _isSavingProfile = MutableStateFlow(false)
     val isSavingProfile: StateFlow<Boolean> = _isSavingProfile.asStateFlow()
 
-    private var presenceInitialized = false
+    private var lastInitializedKey: String? = null
 
     init {
         viewModelScope.launch {
@@ -114,20 +109,19 @@ class SessionViewModel(
             if (!savedUrl.isNullOrBlank()) {
                 chatRepository.updateDatabaseUrl(savedUrl)
             }
+            val guestId = appPreferences.getOrCreateGuestId()
+            chatRepository.setGuestId(guestId)
             refreshFcmToken()
         }
     }
 
     fun onProfileLoaded(profile: UserProfile) {
-        if (!presenceInitialized) {
-            presenceInitialized = true
+        chatRepository.setGuestId(profile.userId)
+        val key = "${profile.userId}:${profile.displayName}"
+        if (lastInitializedKey != key) {
+            lastInitializedKey = key
             chatRepository.setupPresence(profile.displayName)
             viewModelScope.launch {
-                val customUrl = profile.rtdbUrl
-                if (!customUrl.isNullOrBlank() && appPreferences.getRtdbUrl().isNullOrBlank()) {
-                    appPreferences.setRtdbUrl(customUrl)
-                    chatRepository.updateDatabaseUrl(customUrl)
-                }
                 chatRepository.ensureDefaultRoomIfEmpty(profile.displayName)
                 val token = fcmToken.value ?: appPreferences.fcmTokenFlow.first()
                 if (!token.isNullOrBlank()) {
@@ -155,10 +149,9 @@ class SessionViewModel(
     fun refreshFcmToken() {
         viewModelScope.launch {
             try {
-                val token = com.google.firebase.messaging.FirebaseMessaging.getInstance().token.await()
+                val token = FirebaseMessaging.getInstance().token.await()
                 if (token.isNotBlank()) {
                     appPreferences.saveFcmToken(token)
-                    userProfileRepository.updateFcmToken(token)
                     val currentName = (profileState.value as? UiState.Success)?.data?.displayName
                     if (!currentName.isNullOrBlank()) {
                         chatRepository.syncFcmTokenToRtdb(currentName, token)
@@ -175,35 +168,28 @@ class SessionViewModel(
     fun saveDisplayName(
         displayName: String,
         avatarColorHex: String,
-        photoUrl: String?,
         onSuccess: () -> Unit = {}
     ) {
         viewModelScope.launch {
             _isSavingProfile.value = true
-            val token = fcmToken.value ?: appPreferences.fcmTokenFlow.first()
-            val savedRtdbUrl = appPreferences.getRtdbUrl()
-            val result = userProfileRepository.saveDisplayNameProfile(
-                displayName = displayName,
-                avatarColorHex = avatarColorHex,
-                photoUrl = photoUrl,
-                fcmToken = token,
-                rtdbUrl = savedRtdbUrl
-            )
-            _isSavingProfile.value = false
-            result.fold(
-                onSuccess = {
-                    val trimmed = displayName.trim()
-                    chatRepository.setupPresence(trimmed)
-                    chatRepository.ensureDefaultRoomIfEmpty(trimmed)
-                    if (!token.isNullOrBlank()) {
-                        chatRepository.syncFcmTokenToRtdb(trimmed, token)
-                    }
-                    onSuccess()
-                },
-                onFailure = { error ->
-                    _actionMessage.value = error.localizedMessage ?: "Không thể lưu tên hiển thị"
+            try {
+                val profile = appPreferences.saveGuestProfile(displayName, avatarColorHex)
+                chatRepository.setGuestId(profile.userId)
+                lastInitializedKey = "${profile.userId}:${profile.displayName}"
+                chatRepository.setupPresence(profile.displayName)
+                chatRepository.ensureDefaultRoomIfEmpty(profile.displayName)
+                val token = fcmToken.value ?: appPreferences.fcmTokenFlow.first()
+                if (!token.isNullOrBlank()) {
+                    chatRepository.syncFcmTokenToRtdb(profile.displayName, token)
                 }
-            )
+                onSuccess()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _actionMessage.value = e.localizedMessage ?: "Không thể lưu tên khách"
+            } finally {
+                _isSavingProfile.value = false
+            }
         }
     }
 
@@ -236,13 +222,7 @@ class SessionViewModel(
             chatRepository.updateDatabaseUrl(cleaned)
             val profile = (profileState.value as? UiState.Success)?.data
             if (profile != null) {
-                userProfileRepository.saveDisplayNameProfile(
-                    displayName = profile.displayName,
-                    avatarColorHex = profile.avatarColorHex,
-                    photoUrl = profile.photoUrl,
-                    fcmToken = fcmToken.value,
-                    rtdbUrl = cleaned
-                )
+                chatRepository.setGuestId(profile.userId)
                 chatRepository.setupPresence(profile.displayName)
                 chatRepository.ensureDefaultRoomIfEmpty(profile.displayName)
             }
@@ -280,12 +260,17 @@ class SessionViewModel(
     fun toggleLocalAlerts(enabled: Boolean) {
         viewModelScope.launch {
             appPreferences.setLocalAlertsEnabled(enabled)
-            userProfileRepository.updateNotificationsEnabled(enabled)
         }
     }
 
-    suspend fun prepareSignOut() {
-        chatRepository.markOffline()
+    fun resetGuestProfile() {
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                lastInitializedKey = null
+                chatRepository.markOffline()
+                appPreferences.clearGuestProfile()
+            }
+        }
     }
 
     fun clearActionMessage() {

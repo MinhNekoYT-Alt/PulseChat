@@ -1,6 +1,6 @@
 {
   "name": "PulseChat",
-  "description": "Real-time chat app with Google Sign-In, Firebase Realtime Database, and push notifications.",
+  "description": "Guest-mode real-time chat app using Firebase Realtime Database and FCM push notifications.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

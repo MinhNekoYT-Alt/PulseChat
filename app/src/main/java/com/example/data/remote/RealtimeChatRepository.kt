@@ -7,7 +7,6 @@ import com.example.data.model.PresenceInfo
 import com.example.data.model.RtdbConnectionStatus
 import com.example.data.model.TypingMember
 import com.google.firebase.FirebaseApp
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
@@ -28,7 +27,7 @@ import kotlinx.coroutines.tasks.await
 @OptIn(ExperimentalCoroutinesApi::class)
 class RealtimeChatRepository(
     initialCustomUrl: String? = null,
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
+    initialGuestId: String = ""
 ) {
     private val _databaseUrl = MutableStateFlow(resolveDatabaseUrl(initialCustomUrl))
     val databaseUrl: StateFlow<String> = _databaseUrl.asStateFlow()
@@ -37,6 +36,13 @@ class RealtimeChatRepository(
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
     private val _refreshTrigger = MutableStateFlow(0)
+
+    @Volatile
+    private var activeGuestId: String = initialGuestId
+
+    fun setGuestId(guestId: String) {
+        activeGuestId = guestId.trim()
+    }
 
     private fun resolveDatabaseUrl(customUrl: String?): String {
         val cleanedCustom = customUrl?.trim()?.takeIf { it.startsWith("https://") }
@@ -74,8 +80,8 @@ class RealtimeChatRepository(
     }
 
     private fun requireUid(): String {
-        return auth.currentUser?.uid
-            ?: throw IllegalStateException("Vui lòng đăng nhập Google trước khi truy cập phòng chat.")
+        return activeGuestId.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Vui lòng nhập tên khách trước khi truy cập phòng chat.")
     }
 
     fun observeConnectionStatus(): Flow<RtdbConnectionStatus> =
@@ -314,7 +320,7 @@ class RealtimeChatRepository(
     }
 
     fun setTyping(roomId: String, displayName: String, isTyping: Boolean) {
-        val uid = auth.currentUser?.uid ?: return
+        val uid = activeGuestId.takeIf { it.isNotBlank() } ?: return
         val url = _databaseUrl.value
         try {
             val typingRef = getDatabaseForUrl(url).getReference("typing").child(roomId).child(uid)
@@ -370,7 +376,7 @@ class RealtimeChatRepository(
         }
 
     fun setupPresence(displayName: String) {
-        val uid = auth.currentUser?.uid ?: return
+        val uid = activeGuestId.takeIf { it.isNotBlank() } ?: return
         val url = _databaseUrl.value
         try {
             val db = getDatabaseForUrl(url)
@@ -407,7 +413,7 @@ class RealtimeChatRepository(
     }
 
     suspend fun markOffline() {
-        val uid = auth.currentUser?.uid ?: return
+        val uid = activeGuestId.takeIf { it.isNotBlank() } ?: return
         val url = _databaseUrl.value
         try {
             getDatabaseForUrl(url).getReference("presence").child(uid).updateChildren(
@@ -453,7 +459,7 @@ class RealtimeChatRepository(
         }
 
     suspend fun syncFcmTokenToRtdb(displayName: String, token: String) {
-        val uid = auth.currentUser?.uid ?: return
+        val uid = activeGuestId.takeIf { it.isNotBlank() } ?: return
         if (token.isBlank()) return
         val url = _databaseUrl.value
         try {

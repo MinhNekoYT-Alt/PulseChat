@@ -2,7 +2,7 @@ package com.example.notifications
 
 import android.util.Log
 import com.example.data.local.AppPreferences
-import com.example.data.remote.UserProfileRepository
+import com.example.data.remote.RealtimeChatRepository
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
@@ -20,8 +20,15 @@ class PulseMessagingService : FirebaseMessagingService() {
         super.onNewToken(token)
         Log.d(TAG, "Refreshed FCM token received")
         serviceScope.launch {
-            AppPreferences(applicationContext).saveFcmToken(token)
-            UserProfileRepository(applicationContext).updateFcmToken(token)
+            val prefs = AppPreferences(applicationContext)
+            prefs.saveFcmToken(token)
+            val guestProfile = prefs.getGuestProfileSnapshot()
+            if (guestProfile != null) {
+                RealtimeChatRepository(
+                    initialCustomUrl = guestProfile.rtdbUrl,
+                    initialGuestId = guestProfile.userId
+                ).syncFcmTokenToRtdb(guestProfile.displayName, token)
+            }
         }
     }
 

@@ -18,12 +18,20 @@ concurrency:
 
 jobs:
   build-apk:
-    name: Build Android APK
+    name: Build Guest-Mode Android APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Verify guest-mode configuration
+        run: |
+          test -s app/google-services.json
+          if grep -rnE "signInAnonymously|GetSignInWithGoogleOption" app/src/main >/dev/null 2>&1; then
+            echo "Unexpected auth reference found in guest-mode source!"
+            exit 1
+          fi
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -133,11 +141,11 @@ jobs:
             gh release create "$TAG" dist/PulseChat-debug.apk \
               -R "$REPO" \
               --title "PulseChat $TAG" \
-              --notes "Automated build of **PulseChat** Android APK. Download \`PulseChat-debug.apk\` below to install on your Android device."
+              --notes "Automated Guest-Mode build of **PulseChat** Android APK. Download \`PulseChat-debug.apk\` below to install on your Android device."
           else
             gh release create "$TAG" dist/PulseChat-debug.apk \
               -R "$REPO" \
               --target "${{ github.sha }}" \
               --title "PulseChat $TAG" \
-              --notes "Automated build of **PulseChat** Android APK. Download \`PulseChat-debug.apk\` below to install on your Android device."
+              --notes "Automated Guest-Mode build of **PulseChat** Android APK. Download \`PulseChat-debug.apk\` below to install on your Android device."
           fi

@@ -4,18 +4,16 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -31,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +36,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -49,77 +45,31 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
-import com.example.auth.authStateFlow
-import com.example.auth.signOut
 import com.example.data.local.AppPreferences
 import com.example.data.model.ChatRoom
 import com.example.data.model.RtdbConnectionStatus
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.remote.RealtimeChatRepository
-import com.example.data.remote.UserProfileRepository
 import com.example.notifications.NotificationHelper
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
 
 @Composable
 fun PulseChatApp(
     deepLinkRoomId: String?,
-    onDeepLinkConsumed: () -> Unit,
-    auth: FirebaseAuth = Firebase.auth
-) {
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-    val user = currentUser
-
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { /* AuthStateListener updates currentUser */ })
-    } else {
-        key(user.uid) {
-            AuthenticatedSessionHost(
-                currentUserId = user.uid,
-                googleDisplayName = user.displayName,
-                googleEmail = user.email,
-                googlePhotoUrl = user.photoUrl?.toString(),
-                deepLinkRoomId = deepLinkRoomId,
-                onDeepLinkConsumed = onDeepLinkConsumed
-            )
-        }
-    }
-}
-
-@Composable
-private fun AuthenticatedSessionHost(
-    currentUserId: String,
-    googleDisplayName: String?,
-    googleEmail: String?,
-    googlePhotoUrl: String?,
-    deepLinkRoomId: String?,
     onDeepLinkConsumed: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val sessionViewModel: SessionViewModel = viewModel(
-        key = currentUserId,
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val firestore = FirebaseFirestore.getInstance(databaseId)
-                val profileRepo = UserProfileRepository(firestore)
-                val chatRepo = RealtimeChatRepository()
-                val prefs = AppPreferences(app)
                 SessionViewModel(
-                    currentUserId = currentUserId,
-                    userProfileRepository = profileRepo,
-                    chatRepository = chatRepo,
-                    appPreferences = prefs
+                    chatRepository = RealtimeChatRepository(),
+                    appPreferences = AppPreferences(app)
                 )
             }
         }
@@ -165,14 +115,6 @@ private fun AuthenticatedSessionHost(
         }
     }
 
-    val triggerSignOut: () -> Unit = {
-        signOut(
-            credentialManager = credentialManager,
-            scope = scope,
-            beforeFirebaseSignOut = { sessionViewModel.prepareSignOut() }
-        )
-    }
-
     when (val state = profileState) {
         is UiState.Loading -> {
             Box(
@@ -198,8 +140,8 @@ private fun AuthenticatedSessionHost(
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    TextButton(onClick = triggerSignOut) {
-                        Text(stringResource(R.string.sign_out))
+                    TextButton(onClick = { sessionViewModel.resetGuestProfile() }) {
+                        Text(stringResource(R.string.reset_guest_profile))
                     }
                 }
             }
@@ -208,27 +150,22 @@ private fun AuthenticatedSessionHost(
         is UiState.Success -> {
             val profile = state.data
             if (profile == null) {
-                // Step after Google Sign-In: enter chat display name
                 NameSetupScreen(
-                    suggestedName = googleDisplayName,
-                    googleEmail = googleEmail,
                     isSaving = isSavingProfile,
                     errorMessage = actionMessage,
                     onConfirmName = { chosenName, avatarColor ->
                         sessionViewModel.saveDisplayName(
                             displayName = chosenName,
-                            avatarColorHex = avatarColor,
-                            photoUrl = googlePhotoUrl
+                            avatarColorHex = avatarColor
                         )
-                    },
-                    onSignOut = triggerSignOut
+                    }
                 )
             } else {
                 LaunchedEffect(profile.userId, profile.displayName) {
                     sessionViewModel.onProfileLoaded(profile)
                 }
 
-                // Request runtime notification permission gracefully once the user enters chat
+                // Request runtime notification permission gracefully once the guest enters chat
                 LaunchedEffect(Unit) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         !NotificationHelper.hasNotificationPermission(context)
@@ -238,15 +175,17 @@ private fun AuthenticatedSessionHost(
                     }
                 }
 
-                ChatWorkspace(
-                    profile = profile,
-                    sessionViewModel = sessionViewModel,
-                    hasNotificationPermission = hasNotificationPermission,
-                    deepLinkRoomId = deepLinkRoomId,
-                    onDeepLinkConsumed = onDeepLinkConsumed,
-                    onRequestNotificationPermission = requestNotifications,
-                    onSignOut = triggerSignOut
-                )
+                key(profile.userId) {
+                    ChatWorkspace(
+                        profile = profile,
+                        sessionViewModel = sessionViewModel,
+                        hasNotificationPermission = hasNotificationPermission,
+                        deepLinkRoomId = deepLinkRoomId,
+                        onDeepLinkConsumed = onDeepLinkConsumed,
+                        onRequestNotificationPermission = requestNotifications,
+                        onResetGuestProfile = { sessionViewModel.resetGuestProfile() }
+                    )
+                }
             }
         }
     }
@@ -260,7 +199,7 @@ private fun ChatWorkspace(
     deepLinkRoomId: String?,
     onDeepLinkConsumed: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
-    onSignOut: () -> Unit
+    onResetGuestProfile: () -> Unit
 ) {
     val roomsState by sessionViewModel.roomsState.collectAsStateWithLifecycle()
     val connectionStatus by sessionViewModel.connectionStatus.collectAsStateWithLifecycle()
@@ -340,13 +279,12 @@ private fun ChatWorkspace(
 
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { _ ->
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isExpandedLayout = maxWidth >= 720.dp
 
             if (isExpandedLayout) {
-                // Canonical List-Detail layout for Tablets / Foldables
                 Row(modifier = Modifier.fillMaxSize()) {
                     RoomsScreen(
                         profile = profile,
@@ -421,7 +359,6 @@ private fun ChatWorkspace(
                     }
                 }
             } else {
-                // Compact single-pane navigation between RoomsScreen and ChatScreen
                 val activeRoom = selectedRoom
                 if (activeRoom == null) {
                     RoomsScreen(
@@ -486,16 +423,16 @@ private fun ChatWorkspace(
             connectionStatus = connectionStatus,
             onDismiss = { showSettingsSheet = false },
             onSaveProfile = { name, colorHex ->
-                sessionViewModel.saveDisplayName(name, colorHex, profile.photoUrl) {
+                sessionViewModel.saveDisplayName(name, colorHex) {
                     showSettingsSheet = false
                 }
             },
             onToggleAlerts = { sessionViewModel.toggleLocalAlerts(it) },
             onRequestNotificationPermission = onRequestNotificationPermission,
             onSaveRtdbUrl = { sessionViewModel.updateRtdbUrl(it) },
-            onSignOut = {
+            onResetGuestProfile = {
                 showSettingsSheet = false
-                onSignOut()
+                onResetGuestProfile()
             }
         )
     }
